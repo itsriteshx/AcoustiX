@@ -8,8 +8,10 @@
 ![Standard](https://img.shields.io/badge/Acoustics-ISO%203382-0F172A?style=for-the-badge&logoColor=10B981)
 ![Tests](https://img.shields.io/badge/Unit%20Tests-16%2F16%20Passing-10B981?style=for-the-badge)
 ![Expo Doctor](https://img.shields.io/badge/Expo%20Doctor-20%2F20%20Checks-06B6D4?style=for-the-badge)
+[![Android APK](https://img.shields.io/badge/Android%20APK-15.99%20MB%20%7C%20OTA-10B981?style=for-the-badge&logo=android&logoColor=white)](https://expo.dev/accounts/itsriteshx/projects/acousti-tape/builds/45cfdba3-a0c3-4b0d-a07e-b1777767766e)
 
-**Project Code:** `2501010309` • **Platform:** Android & iOS (Expo Go / Hermes)
+**Project Code:** `2501010309` • **Platform:** Android & iOS (Expo Go / Hermes / Standalone APK)  
+**EAS Android Build:** [View Cloud Build (`45cfdba3`)](https://expo.dev/accounts/itsriteshx/projects/acousti-tape/builds/45cfdba3-a0c3-4b0d-a07e-b1777767766e) • **Download APK:** [AcoustiTape v1.0.0 (`15.99 MB`, OTA-Enabled)](https://expo.dev/artifacts/eas/HZDDceWEEpQOGYnTGqOIEoSx3pP92u2lT0NtWnWy5Bc.apk)
 
 Turn any smartphone into a portable ISO 3382 architectural acoustics analyzer. Capture a single handclap or synthesized Dirac impulse, compute **Manfred Schroeder's backward energy integration**, inspect **6-band octave spectra**, **$C_{50}/C_{80}$ clarity**, **STI intelligibility**, **standing-wave room modes**, simulate acoustic panels, and export **A4 PDF compliance certificates** or **CSV datasets**.
 
@@ -202,6 +204,14 @@ npx expo start -c
 npm test               # Runs 16 unit tests (DSP, WAV, auth validation, Speed of Sound, CSV, photo refs)
 npx expo-doctor        # Validates Expo SDK 58 dependency & config health (20/20 checks)
 ```
+
+### 3. Android Executable (`.apk`) & Over-The-Air (OTA) Updates
+| Artifact / Action | Reference / Command |
+| :--- | :--- |
+| **Verified EAS Cloud Build** | [`45cfdba3-a0c3-4b0d-a07e-b1777767766e`](https://expo.dev/accounts/itsriteshx/projects/acousti-tape/builds/45cfdba3-a0c3-4b0d-a07e-b1777767766e) (`arm64-v8a`, R8 minified, `15.99 MB`) |
+| **Direct Android `.apk` Download** | [Download `AcoustiTape-v1.0.0.apk`](https://expo.dev/artifacts/eas/HZDDceWEEpQOGYnTGqOIEoSx3pP92u2lT0NtWnWy5Bc.apk) |
+| **Publish OTA JS/UI Update** | `npx eas-cli@latest update --branch preview --message "Feature update"` |
+| **Build Fresh APK via EAS** | `npx eas-cli@latest build -p android --profile preview` |
 
 ---
 
