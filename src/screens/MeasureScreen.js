@@ -9,6 +9,10 @@ import {
   Alert,
   AppState,
   ActivityIndicator,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, SPACING, FONT_SIZES } from '../constants/theme';
@@ -34,8 +38,12 @@ import {
 import { analyzeAcoustics } from '../services/dsp/acousticAnalyzer';
 import { generateSampleMeasurement } from '../services/dsp/mockAcoustics';
 import { averageMeasurements } from '../services/dsp/multiClapAverager';
+import {
+  saveMeasurementDraft,
+  getMeasurementDraft,
+} from '../services/storage/draftStorage';
 
-export const MeasureScreen = ({ onMeasurementComplete, lastMeasurement }) => {
+export const MeasureScreen = ({ navigation, onMeasurementComplete, lastMeasurement }) => {
   const [recordingState, setRecordingState] = useState('idle'); // 'idle' | 'recording' | 'processing'
   const [lifecycleStatus, setLifecycleStatus] = useState('Ready'); // 'Ready' | 'Recording...' | 'Analyzing DSP...' | 'Saving Audit...' | 'Saved ✓' | 'Failed'
   const [currentDb, setCurrentDb] = useState(-60);
@@ -78,6 +86,24 @@ export const MeasureScreen = ({ onMeasurementComplete, lastMeasurement }) => {
     }
   }, []);
 
+  // Restore draft roomName / materials on mount
+  useEffect(() => {
+    getMeasurementDraft().then((draft) => {
+      if (draft?.roomName) setRoomName(draft.roomName);
+      if (Array.isArray(draft?.surfaceMaterials)) setSurfaceMaterials(draft.surfaceMaterials);
+    });
+  }, []);
+
+  const handleRoomNameChange = (text) => {
+    setRoomName(text);
+    saveMeasurementDraft({ roomName: text, surfaceMaterials });
+  };
+
+  const handleMaterialsChange = (mats) => {
+    setSurfaceMaterials(mats);
+    saveMeasurementDraft({ roomName, surfaceMaterials: mats });
+  };
+
   // Initialize Accelerometer Stability Guard, GPS Location, Remote Env & AppState listener
   useEffect(() => {
     const startGuard = () =>
@@ -94,7 +120,7 @@ export const MeasureScreen = ({ onMeasurementComplete, lastMeasurement }) => {
     getCurrentLocation().then((loc) => {
       setLocationData(loc);
       if (loc && loc.venueName && loc.venueName !== 'Manual Entry (No GPS)') {
-        setRoomName(loc.venueName);
+        setRoomName((prev) => (prev === 'Room Acoustics' ? loc.venueName : prev));
       }
       loadEnvironment(loc?.latitude || 28.6139, loc?.longitude || 77.2090);
     });
@@ -278,7 +304,11 @@ export const MeasureScreen = ({ onMeasurementComplete, lastMeasurement }) => {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.container}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         {/* App Title Header */}
         <View style={styles.header}>
           <View style={styles.badge}>
@@ -392,6 +422,24 @@ export const MeasureScreen = ({ onMeasurementComplete, lastMeasurement }) => {
           </Text>
         </View>
 
+        {/* Editable Room Name Input (Draft Persisted in AsyncStorage) */}
+        <View style={styles.roomInputCard}>
+          <Ionicons name="business-outline" size={16} color={COLORS.primary} />
+          <TextInput
+            style={styles.roomInput}
+            value={roomName}
+            onChangeText={handleRoomNameChange}
+            placeholder="Room Name (e.g. Lecture Hall 302)"
+            placeholderTextColor={COLORS.textMuted}
+            maxLength={50}
+          />
+          {roomName.length > 0 && (
+            <Pressable onPress={() => handleRoomNameChange('')}>
+              <Ionicons name="close-circle" size={16} color={COLORS.textMuted} />
+            </Pressable>
+          )}
+        </View>
+
         {/* Day 6: Accelerometer Spirit Level & Motion Guard */}
         <LevelBubble
           pitch={sensorData.pitch}
@@ -406,7 +454,7 @@ export const MeasureScreen = ({ onMeasurementComplete, lastMeasurement }) => {
           photoUri={photoUri}
           onPhotoSelected={setPhotoUri}
           selectedMaterials={surfaceMaterials}
-          onMaterialsChanged={setSurfaceMaterials}
+          onMaterialsChanged={handleMaterialsChange}
         />
 
         {/* Live Ambient Noise VU Meter */}
@@ -635,6 +683,7 @@ export const MeasureScreen = ({ onMeasurementComplete, lastMeasurement }) => {
           </View>
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };
@@ -752,6 +801,25 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     fontSize: 11,
     fontWeight: '700',
+  },
+  roomInputCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.card,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginTop: 6,
+  },
+  roomInput: {
+    flex: 1,
+    color: COLORS.text,
+    fontSize: 13,
+    fontWeight: '600',
+    paddingVertical: 2,
   },
   outerRing: {
     width: 170,
