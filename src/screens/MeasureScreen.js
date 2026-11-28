@@ -211,13 +211,13 @@ export const MeasureScreen = ({ navigation, onMeasurementComplete, lastMeasureme
 
       // Check if phone was bumped/dropped during recording
       if (wasBumpedDuringRecordRef.current) {
-        const msg = 'Phone acceleration spiked (> 1.75g) during capture. Hold steady and retry.';
+        const msg = 'Phone acceleration spiked (> 2.25g) during capture. Hold steady and retry.';
         setRecordingState('idle');
         setLifecycleStatus('Failed (Motion Artifact)');
         setCaptureError(msg);
         Alert.alert(
           'Motion Artifact Detected',
-          'Phone acceleration spiked (> 1.75g) during capture. Please hold the phone steady and retry.',
+          'Phone acceleration spiked (> 2.25g) during capture. Please hold the phone steady and retry.',
           [
             { text: 'Retry', onPress: () => handleStartLiveRecording() },
             { text: 'Cancel', style: 'cancel' },
@@ -330,13 +330,16 @@ export const MeasureScreen = ({ navigation, onMeasurementComplete, lastMeasureme
           </Text>
         </View>
 
-        {/* Central Pulse / Clap Trigger Circle */}
+        {/* Central Pulse / Clap Trigger Circle (Interactive Tap-to-Record) */}
         <View style={styles.meterContainer}>
-          <View
+          <TouchableOpacity
             style={[
               styles.outerRing,
-              isRecording && { borderColor: COLORS.primary, transform: [{ scale: 1.05 }] },
+              isRecording && { borderColor: COLORS.danger, transform: [{ scale: 1.05 }] },
             ]}
+            activeOpacity={0.85}
+            disabled={isProcessing}
+            onPress={() => (isRecording ? handleCancelRecording() : handleStartLiveRecording())}
           >
             <View
               style={[
@@ -351,21 +354,24 @@ export const MeasureScreen = ({ navigation, onMeasurementComplete, lastMeasureme
                     ? 'hourglass-outline'
                     : isRecording
                     ? 'radio-outline'
-                    : 'mic-outline'
+                    : 'mic'
                 }
                 size={48}
                 color={COLORS.text}
               />
               <Text style={styles.meterStatus}>
                 {isProcessing
-                  ? 'Calculating Schroeder RT60...'
+                  ? 'Calculating RT60...'
                   : isRecording
-                  ? 'CLAP NOW! 👏'
-                  : 'Ready to Capture'}
+                  ? `CLAP NOW! (${Math.max(-60, currentDb).toFixed(0)} dB)`
+                  : 'Tap to Record Clap'}
               </Text>
             </View>
-          </View>
+          </TouchableOpacity>
         </View>
+
+        {/* Live Ambient Noise VU Meter (Immediately visible below trigger) */}
+        <LiveVUMeter meteringDb={currentDb} isActive={isRecording} />
 
         {/* GPS Location Tagging */}
         <View style={styles.locationPill}>
@@ -479,9 +485,6 @@ export const MeasureScreen = ({ navigation, onMeasurementComplete, lastMeasureme
           selectedMaterials={surfaceMaterials}
           onMaterialsChanged={handleMaterialsChange}
         />
-
-        {/* Live Ambient Noise VU Meter */}
-        <LiveVUMeter meteringDb={currentDb} isActive={isRecording} />
 
         {/* Action Buttons */}
         <View style={styles.actionSection}>

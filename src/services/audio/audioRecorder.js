@@ -4,7 +4,7 @@ import {
   AudioQuality,
   setAudioModeAsync,
 } from 'expo-audio';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { requestMicrophonePermission } from './audioPermissions';
 import { base64ToUint8Array, parseWavAudio } from './wavParser';
 

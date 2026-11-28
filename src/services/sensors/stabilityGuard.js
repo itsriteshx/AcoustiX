@@ -21,8 +21,8 @@ export function startStabilityGuard(onUpdate, updateIntervalMs = 100) {
       // Total acceleration in Gs (1.0 = normal Earth gravity)
       const gForce = Math.sqrt(x * x + y * y + z * z);
 
-      // Detect sudden bump / drop artifact
-      const isBumped = gForce > 1.75;
+      // Detect sudden bump / drop artifact (> 2.25g avoids false triggers from gentle hand holding)
+      const isBumped = gForce > 2.25;
 
       // Track recent magnitude variance to detect hand tremors / phone movement
       recentMagnitudes.push(gForce);
