@@ -158,6 +158,42 @@ export async function sendTestNotification() {
 }
 
 /**
+ * Schedules a delayed notification (e.g. 4s) carrying a deep-link payload so the
+ * user/evaluator can minimize the app and tap the notification to jump directly to Results.
+ */
+export async function scheduleDelayedAuditDeepLinkNotification(measurement, delaySeconds = 4) {
+  const { granted } = await setupNotifications();
+  if (!granted) {
+    throw new Error('Notification permission not granted.');
+  }
+
+  const title = measurement
+    ? `Tap to View Audit: ${measurement.roomName}`
+    : 'Tap to View Acoustic Audit';
+  const body = measurement
+    ? `Saved RT60: ${measurement.overallRT60.toFixed(2)}s • Tap to open Results screen directly.`
+    : 'Tap to open your latest acoustic analysis.';
+
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title,
+      body,
+      data: {
+        measurementId: measurement?.id || null,
+        screen: 'Results',
+        type: 'deep_link_audit',
+      },
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: delaySeconds,
+      repeats: false,
+    },
+  });
+  return true;
+}
+
+/**
  * Schedules a recurring daily acoustic audit reminder at the given hour/minute.
  */
 export async function scheduleDailyAuditReminder(hour = 9, minute = 0) {

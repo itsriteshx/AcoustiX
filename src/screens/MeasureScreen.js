@@ -46,6 +46,7 @@ import {
 export const MeasureScreen = ({ navigation, onMeasurementComplete, lastMeasurement }) => {
   const [recordingState, setRecordingState] = useState('idle'); // 'idle' | 'recording' | 'processing'
   const [lifecycleStatus, setLifecycleStatus] = useState('Ready'); // 'Ready' | 'Recording...' | 'Analyzing DSP...' | 'Saving Audit...' | 'Saved ✓' | 'Failed'
+  const [captureError, setCaptureError] = useState(null);
   const [currentDb, setCurrentDb] = useState(-60);
   const [roomName, setRoomName] = useState('Room Acoustics');
   const [captureStats, setCaptureStats] = useState(null);
@@ -150,6 +151,7 @@ export const MeasureScreen = ({ navigation, onMeasurementComplete, lastMeasureme
   const handleStartLiveRecording = async () => {
     try {
       wasBumpedDuringRecordRef.current = false;
+      setCaptureError(null);
       setRecordingState('recording');
       setLifecycleStatus('Recording (3.5s)...');
       setCurrentDb(-60);
@@ -166,6 +168,8 @@ export const MeasureScreen = ({ navigation, onMeasurementComplete, lastMeasureme
     } catch (error) {
       console.error('[MeasureScreen] Recording error:', error);
       setRecordingState('idle');
+      setLifecycleStatus('Failed — Tap to Retry');
+      setCaptureError(error.message || 'Could not start microphone recording. Check permissions.');
       Alert.alert(
         'Recording Failed',
         error.message || 'Could not start microphone recording. Please check permissions.'
@@ -207,8 +211,10 @@ export const MeasureScreen = ({ navigation, onMeasurementComplete, lastMeasureme
 
       // Check if phone was bumped/dropped during recording
       if (wasBumpedDuringRecordRef.current) {
+        const msg = 'Phone acceleration spiked (> 1.75g) during capture. Hold steady and retry.';
         setRecordingState('idle');
         setLifecycleStatus('Failed (Motion Artifact)');
+        setCaptureError(msg);
         Alert.alert(
           'Motion Artifact Detected',
           'Phone acceleration spiked (> 1.75g) during capture. Please hold the phone steady and retry.',
@@ -220,11 +226,13 @@ export const MeasureScreen = ({ navigation, onMeasurementComplete, lastMeasureme
         return;
       }
 
+      const safeRoomName = (roomName || '').trim() || 'Measured Room';
+
       // Execute full ISO 3382 DSP Analysis (Days 3, 4, 5, 7, 8)
       const measurement = analyzeAcoustics(
         audioData.samples,
         audioData.sampleRate,
-        roomName,
+        safeRoomName,
         locationData
       );
       measurement.photoUri = photoUri;
@@ -255,8 +263,10 @@ export const MeasureScreen = ({ navigation, onMeasurementComplete, lastMeasureme
       }, 600);
     } catch (error) {
       console.error('[MeasureScreen] Analysis error:', error);
+      const errMsg = error.message || 'Failed to analyze impulse response. Please clap firmly in a quiet room.';
       setRecordingState('idle');
       setLifecycleStatus('Failed — Tap to Retry');
+      setCaptureError(errMsg);
       Alert.alert(
         'Impulse Analysis Warning',
         error.message || 'Failed to analyze impulse response. Please clap firmly in a quiet room.',
@@ -408,7 +418,7 @@ export const MeasureScreen = ({ navigation, onMeasurementComplete, lastMeasureme
           )}
         </View>
 
-        {/* Visible Action Lifecycle Status */}
+        {/* Visible Action Lifecycle Status & Failure Retry Banner */}
         <View style={styles.lifecycleRow}>
           <Text style={styles.lifecycleLabel}>Pipeline State:</Text>
           <Text
@@ -421,6 +431,19 @@ export const MeasureScreen = ({ navigation, onMeasurementComplete, lastMeasureme
             {lifecycleStatus}
           </Text>
         </View>
+
+        {captureError && (
+          <View style={styles.captureErrorBanner}>
+            <Ionicons name="warning-outline" size={16} color={COLORS.danger} />
+            <Text style={styles.captureErrorText}>{captureError}</Text>
+            <Pressable
+              style={styles.captureRetryBtn}
+              onPress={handleStartLiveRecording}
+            >
+              <Text style={styles.captureRetryText}>Retry</Text>
+            </Pressable>
+          </View>
+        )}
 
         {/* Editable Room Name Input (Draft Persisted in AsyncStorage) */}
         <View style={styles.roomInputCard}>
@@ -820,6 +843,35 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     paddingVertical: 2,
+  },
+  captureErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: COLORS.danger,
+    marginVertical: 4,
+  },
+  captureErrorText: {
+    color: COLORS.danger,
+    fontSize: 11,
+    fontWeight: '600',
+    flex: 1,
+  },
+  captureRetryBtn: {
+    backgroundColor: COLORS.danger,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+  captureRetryText: {
+    color: '#FFF',
+    fontSize: 11,
+    fontWeight: '700',
   },
   outerRing: {
     width: 170,

@@ -63,11 +63,11 @@ flowchart TD
 
 | Native Feature | Expo / RN API | Source File | Purpose |
 |:---|:---|:---|:---|
-| **Microphone Capture** | `expo-av`, `expo-file-system` | `src/services/audio/audioRecorder.js` | Uncompressed 44.1 kHz PCM recording & live metering |
-| **Test Signal Playback** | `expo-av`, `expo-file-system` | `src/services/audio/signalGenerator.js` | Synthesizes & plays Dirac impulse, Sine sweep & Pink noise WAVs |
+| **Microphone Capture** | `expo-audio`, `expo-file-system` | `src/services/audio/audioRecorder.js` | Uncompressed 44.1 kHz PCM recording & live metering |
+| **Test Signal Playback** | `expo-audio`, `expo-file-system` | `src/services/audio/signalGenerator.js` | Synthesizes & plays Dirac impulse, Sine sweep & Pink noise WAVs |
 | **Accelerometer Guard** | `expo-sensors` | `src/services/sensors/stabilityGuard.js` | Real-time spirit level & $>1.75g$ motion artifact rejection |
-| **GPS & Geocoding** | `expo-location` | `src/services/location/locationService.js` | Geo-tags measurements & reverse-geocodes venue names |
-| **Camera & Gallery** | `expo-image-picker` | `src/components/measurement/RoomPhotoPicker.js` | Attaches room boundary photos & surface material tags |
+| **GPS & Environment API** | `expo-location`, Open-Meteo `fetch` | `src/services/weather/environmentService.js` | Live temp/humidity → physical Speed of Sound $c$ with cache & Retry |
+| **Camera & Gallery** | `expo-image-picker`, `expo-file-system` | `src/components/measurement/RoomPhotoPicker.js` | Requests permissions, previews temp URIs & persists to `documentDirectory` |
 | **Persistent Storage** | `@react-native-async-storage/async-storage` | `src/services/storage/historyStorage.js` | Persists room audits & reloads last measurement on startup (`App.js`) |
 | **PDF Certificate Export** | `expo-print`, `expo-sharing` | `src/services/export/pdfCertificate.js` | Renders & shares A4 ISO 3382 PDF compliance certificates |
 | **Native Text Share** | `react-native` (`Share`) | `src/services/export/exportService.js` | Shares formatted text acoustic audit summaries |
@@ -91,9 +91,15 @@ npx expo start
 
 ### Verification & Automated Tests
 ```bash
-npm test              # Runs 10 unit tests covering DSP, clarity, room modes, averaging & WAV parser
+npm test              # Runs 16 unit tests covering DSP, auth validation, Speed of Sound, media refs & CSV export
 npx expo-doctor       # Verifies Expo SDK 58 dependency & config health (20/20 checks)
 ```
+
+### Real-Time Design Notes (Push Listeners vs. Polling, Media & Deep-Linking)
+- **Navigation Architecture:** Uses `@react-navigation/native-stack` + `@react-navigation/bottom-tabs` inside `NavigationContainer`, passing `{ measurementId, measurement }` via `navigation.navigate('Results', ...)` and `route.params`.
+- **Push Listeners vs. Polling:** Hardware sensors (`Accelerometer.addListener` in `stabilityGuard.js`), Auth (`onAuthStateChanged`), App Lifecycle (`AppState.addEventListener`), and Notification taps (`addNotificationResponseReceivedListener`) use event-driven push subscriptions for zero-overhead responsiveness, while `audioRecorder.js` samples metering at an 80 ms interval during active 3.5 s capture windows without blocking JS frames.
+- **Media & Draft Persistence:** Selected/captured images start as temporary `ImagePicker` cache URIs in a staging preview (`Confirm & Persist` vs `Discard`) and copy into permanent `FileSystem.documentDirectory/room_photos/` only after user confirmation. Room name and surface material drafts persist across restarts via `AsyncStorage`.
+- **Failure Handling & Redundant Alerts:** Remote Open-Meteo fetches handle offline timeouts with cached fallback + inline `Retry`; impulse failures surface an inline retry banner; foreground active-screen duplicate notifications are suppressed while tapped background notifications deep-link straight to `Results`.
 
 ---
 

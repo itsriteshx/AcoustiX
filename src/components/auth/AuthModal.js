@@ -24,12 +24,13 @@ import {
 } from '../../services/auth/authService';
 import {
   sendTestNotification,
+  scheduleDelayedAuditDeepLinkNotification,
   scheduleDailyAuditReminder,
   cancelAuditReminders,
   isDailyReminderEnabled,
 } from '../../services/notifications/notificationService';
 
-export const AuthModal = ({ visible, onClose, user, pushToken }) => {
+export const AuthModal = ({ visible, onClose, user, pushToken, currentMeasurement }) => {
   const [isSignUp, setIsSignUp] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -90,6 +91,19 @@ export const AuthModal = ({ visible, onClose, user, pushToken }) => {
   const handleTestNotification = async () => {
     try {
       await sendTestNotification();
+    } catch (err) {
+      Alert.alert('Notification Error', err.message || 'Permission required.');
+    }
+  };
+
+  const handleDeepLinkTest = async () => {
+    try {
+      await scheduleDelayedAuditDeepLinkNotification(currentMeasurement, 4);
+      Alert.alert(
+        'Deep-Link Alert Scheduled (4s)',
+        'Minimize the app (press Home) right now, wait 4 seconds, then tap the notification banner to jump directly to Results!'
+      );
+      onClose();
     } catch (err) {
       Alert.alert('Notification Error', err.message || 'Permission required.');
     }
@@ -235,10 +249,19 @@ export const AuthModal = ({ visible, onClose, user, pushToken }) => {
               </Text>
             ) : null}
 
-            <TouchableOpacity style={styles.testNotifBtn} onPress={handleTestNotification}>
-              <Ionicons name="paper-plane-outline" size={15} color={COLORS.primary} />
-              <Text style={styles.testNotifText}>Send Test Notification</Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TouchableOpacity style={[styles.testNotifBtn, { flex: 1 }]} onPress={handleTestNotification}>
+                <Ionicons name="paper-plane-outline" size={14} color={COLORS.primary} />
+                <Text style={styles.testNotifText}>Instant Alert</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.testNotifBtn, { flex: 1, borderColor: 'rgba(16, 185, 129, 0.5)' }]}
+                onPress={handleDeepLinkTest}
+              >
+                <Ionicons name="open-outline" size={14} color={COLORS.accent} />
+                <Text style={[styles.testNotifText, { color: COLORS.accent }]}>Deep-Link (4s)</Text>
+              </TouchableOpacity>
+            </View>
           </View>
           </View>
         </SafeAreaView>
