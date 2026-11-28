@@ -4,9 +4,9 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  SafeAreaView,
   AppState,
 } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -190,6 +190,7 @@ export default function App() {
   };
 
   return (
+    <SafeAreaProvider>
     <AcoustiContext.Provider value={contextValue}>
       <SafeAreaView style={styles.container}>
         <StatusBar style="light" />
@@ -278,6 +279,7 @@ export default function App() {
         />
       </SafeAreaView>
     </AcoustiContext.Provider>
+    </SafeAreaProvider>
   );
 }
 

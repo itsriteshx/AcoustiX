@@ -24,21 +24,23 @@ Notifications.setNotificationHandler({
  */
 export async function setupNotifications() {
   try {
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync(ALERT_CHANNEL_ID, {
-        name: 'Acoustic Alerts & Audits',
-        importance: Notifications.AndroidImportance.HIGH,
-        vibrationPattern: [0, 200, 150, 200],
-        lightColor: '#06B6D4',
-      });
-    }
-
     const { status: existingStatus } = await Notifications.getPermissionsAsync();
     let finalStatus = existingStatus;
 
     if (existingStatus !== 'granted') {
       const { status } = await Notifications.requestPermissionsAsync();
       finalStatus = status;
+    }
+
+    if (Platform.OS === 'android') {
+      try {
+        await Notifications.setNotificationChannelAsync(ALERT_CHANNEL_ID, {
+          name: 'Acoustic Alerts',
+          importance: Notifications.AndroidImportance.HIGH,
+        });
+      } catch (_) {
+        // Channel creation can reject in Expo Go Android; local notifications still deliver on default channel
+      }
     }
 
     if (finalStatus !== 'granted') {

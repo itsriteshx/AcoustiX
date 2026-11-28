@@ -6,13 +6,13 @@ import {
   Modal,
   TouchableOpacity,
   TextInput,
-  SafeAreaView,
   ActivityIndicator,
   Switch,
   Alert,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, SPACING, FONT_SIZES } from '../../constants/theme';
 import {
