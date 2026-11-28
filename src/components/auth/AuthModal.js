@@ -29,6 +29,11 @@ import {
   cancelAuditReminders,
   isDailyReminderEnabled,
 } from '../../services/notifications/notificationService';
+import {
+  getOtaMetadata,
+  checkAndFetchOtaUpdate,
+  applyOtaUpdateNow,
+} from '../../services/updates/otaUpdateService';
 
 export const AuthModal = ({ visible, onClose, user, pushToken, currentMeasurement }) => {
   const [isSignUp, setIsSignUp] = useState(false);
@@ -38,6 +43,8 @@ export const AuthModal = ({ visible, onClose, user, pushToken, currentMeasuremen
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
   const [reminderEnabled, setReminderEnabled] = useState(false);
+  const [checkingOta, setCheckingOta] = useState(false);
+  const otaMeta = getOtaMetadata();
 
   useEffect(() => {
     if (visible) {
@@ -106,6 +113,21 @@ export const AuthModal = ({ visible, onClose, user, pushToken, currentMeasuremen
       onClose();
     } catch (err) {
       Alert.alert('Notification Error', err.message || 'Permission required.');
+    }
+  };
+
+  const handleCheckOta = async () => {
+    setCheckingOta(true);
+    const res = await checkAndFetchOtaUpdate();
+    setCheckingOta(false);
+
+    if (res.status === 'downloaded') {
+      Alert.alert('Update Ready', res.message, [
+        { text: 'Later', style: 'cancel' },
+        { text: 'Restart & Apply', onPress: () => applyOtaUpdateNow() },
+      ]);
+    } else {
+      Alert.alert('OTA Software Update', res.message);
     }
   };
 
@@ -262,6 +284,27 @@ export const AuthModal = ({ visible, onClose, user, pushToken, currentMeasuremen
                 <Text style={[styles.testNotifText, { color: COLORS.accent }]}>Deep-Link (4s)</Text>
               </TouchableOpacity>
             </View>
+          </View>
+
+          {/* EAS Over-The-Air Updates Card */}
+          <View style={styles.otaCard}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.otaTitle}>OTA Updates ({otaMeta.channel})</Text>
+              <Text style={styles.otaSub}>
+                Runtime v{otaMeta.runtimeVersion} • Bundle: {otaMeta.updateId}
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.otaBtn}
+              onPress={handleCheckOta}
+              disabled={checkingOta}
+            >
+              {checkingOta ? (
+                <ActivityIndicator size="small" color={COLORS.primary} />
+              ) : (
+                <Text style={styles.otaBtnText}>Check Update</Text>
+              )}
+            </TouchableOpacity>
           </View>
           </View>
         </SafeAreaView>
@@ -469,6 +512,39 @@ const styles = StyleSheet.create({
   testNotifText: {
     color: COLORS.primary,
     fontSize: 12,
+    fontWeight: '700',
+  },
+  otaCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.surface,
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  otaTitle: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  otaSub: {
+    color: COLORS.textMuted,
+    fontSize: 10,
+    marginTop: 2,
+  },
+  otaBtn: {
+    backgroundColor: 'rgba(6, 182, 212, 0.14)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+  },
+  otaBtnText: {
+    color: COLORS.primary,
+    fontSize: 11,
     fontWeight: '700',
   },
 });
