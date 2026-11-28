@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   SafeAreaView,
   TouchableOpacity,
   Image,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, SPACING, FONT_SIZES } from '../constants/theme';
@@ -14,8 +15,50 @@ import { DecayCurveChart } from '../components/charts/DecayCurveChart';
 import { OctaveBarsChart } from '../components/charts/OctaveBarsChart';
 import { shareAuditReport } from '../services/export/exportService';
 import { exportPdfCertificate } from '../services/export/pdfCertificate';
+import { getAllMeasurements } from '../services/storage/historyStorage';
 
-export const ResultsScreen = ({ measurement, onNewMeasurement }) => {
+export const ResultsScreen = ({ route, navigation, measurement: propMeasurement, onNewMeasurement }) => {
+  const routeMeasurement = route?.params?.measurement;
+  const routeMeasurementId = route?.params?.measurementId;
+
+  const [resolvedMeasurement, setResolvedMeasurement] = useState(
+    routeMeasurement || propMeasurement || null
+  );
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (routeMeasurement) {
+      setResolvedMeasurement(routeMeasurement);
+      return;
+    }
+    if (routeMeasurementId) {
+      setLoading(true);
+      getAllMeasurements()
+        .then((list) => {
+          const found = list.find((m) => m.id === routeMeasurementId) || list[0] || null;
+          setResolvedMeasurement(found);
+        })
+        .finally(() => setLoading(false));
+      return;
+    }
+    if (propMeasurement) {
+      setResolvedMeasurement(propMeasurement);
+    }
+  }, [routeMeasurement, routeMeasurementId, propMeasurement]);
+
+  const measurement = resolvedMeasurement;
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.emptyContainer}>
+          <ActivityIndicator size="large" color={COLORS.primary} />
+          <Text style={[styles.emptyDesc, { marginTop: 12 }]}>Loading Acoustic Audit...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   if (!measurement) {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -27,7 +70,10 @@ export const ResultsScreen = ({ measurement, onNewMeasurement }) => {
           </Text>
           <TouchableOpacity
             style={styles.primaryButton}
-            onPress={onNewMeasurement}
+            onPress={() => {
+              if (onNewMeasurement) onNewMeasurement();
+              else if (navigation?.canGoBack()) navigation.goBack();
+            }}
           >
             <Text style={styles.primaryButtonText}>Go to Measure</Text>
           </TouchableOpacity>

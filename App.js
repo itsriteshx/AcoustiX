@@ -1,7 +1,22 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, SafeAreaView } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  SafeAreaView,
+  AppState,
+} from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  NavigationContainer,
+  DarkTheme,
+  createNavigationContainerRef,
+} from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+
 import { COLORS } from './src/constants/theme';
 import { MeasureScreen } from './src/screens/MeasureScreen';
 import { ResultsScreen } from './src/screens/ResultsScreen';
@@ -14,10 +29,27 @@ import { subscribeAuthState } from './src/services/auth/authService';
 import {
   setupNotifications,
   sendAuditCompleteNotification,
+  addNotificationTapListener,
+  getInitialNotificationData,
 } from './src/services/notifications/notificationService';
 
+const Stack = createNativeStackNavigator();
+const Tab = createBottomTabNavigator();
+export const navigationRef = createNavigationContainerRef();
+
+const AcoustiTheme = {
+  ...DarkTheme,
+  colors: {
+    ...DarkTheme.colors,
+    background: COLORS.background,
+    card: COLORS.surface,
+    text: COLORS.text,
+    border: COLORS.border,
+    primary: COLORS.primary,
+  },
+};
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState('measure');
   const [currentMeasurement, setCurrentMeasurement] = useState(null);
   const [user, setUser] = useState(null);
   const [pushToken, setPushToken] = useState(null);
@@ -28,8 +60,22 @@ export default function App() {
     roomB: null,
   });
 
-  // Restore last measurement, subscribe to Firebase Auth, and initialize notifications
-  React.useEffect(() => {
+  const navigateToResultById = (measurementId, fallbackMeasurement = null) => {
+    if (!navigationRef.isReady()) return;
+    if (fallbackMeasurement) {
+      navigationRef.navigate('Results', {
+        measurementId: fallbackMeasurement.id,
+        measurement: fallbackMeasurement,
+      });
+      return;
+    }
+    if (measurementId) {
+      navigationRef.navigate('Results', { measurementId });
+    }
+  };
+
+  // Restore last measurement, subscribe to Firebase Auth, and initialize notifications + deep-linking
+  useEffect(() => {
     getAllMeasurements().then((list) => {
       if (list && list.length > 0) {
         setCurrentMeasurement(list[0]);
@@ -44,17 +90,81 @@ export default function App() {
       if (expoPushToken) setPushToken(expoPushToken);
     });
 
+    // Handle cold launch from a tapped notification
+    getInitialNotificationData().then((data) => {
+      if (data?.screen === 'Results' && data?.measurementId) {
+        setTimeout(() => navigateToResultById(data.measurementId), 300);
+      }
+    });
+
+    // Handle foreground/background notification tap deep-link
+    const unsubscribeNotifTap = addNotificationTapListener((data) => {
+      if (data?.screen === 'Results' && data?.measurementId) {
+        navigateToResultById(data.measurementId);
+      }
+    });
+
     return () => {
       unsubscribeAuth();
+      unsubscribeNotifTap();
     };
   }, []);
 
-  const handleMeasurementComplete = (measurement) => {
+  const handleMeasurementComplete = async (measurement) => {
     setCurrentMeasurement(measurement);
-    saveMeasurement(measurement);
-    sendAuditCompleteNotification(measurement);
-    setActiveTab('results');
+    await saveMeasurement(measurement);
+
+    const activeRoute = navigationRef.isReady() ? navigationRef.getCurrentRoute()?.name : null;
+    const isViewingResults =
+      AppState.currentState === 'active' && activeRoute === 'Results';
+
+    sendAuditCompleteNotification(measurement, { isViewingResults });
+    navigateToResultById(measurement.id, measurement);
   };
+
+  function MainTabs() {
+    return (
+      <Tab.Navigator
+        screenOptions={({ route }) => ({
+          headerShown: false,
+          tabBarStyle: styles.tabBar,
+          tabBarActiveTintColor: COLORS.primary,
+          tabBarInactiveTintColor: COLORS.textMuted,
+          tabBarLabelStyle: styles.tabLabel,
+          tabBarIcon: ({ focused, color }) => {
+            let iconName = 'mic-outline';
+            if (route.name === 'Measure') iconName = focused ? 'mic' : 'mic-outline';
+            else if (route.name === 'History') iconName = focused ? 'time' : 'time-outline';
+            else if (route.name === 'Standards') iconName = focused ? 'book' : 'book-outline';
+            return <Ionicons name={iconName} size={22} color={color} />;
+          },
+        })}
+      >
+        <Tab.Screen name="Measure">
+          {(props) => (
+            <MeasureScreen
+              {...props}
+              onMeasurementComplete={handleMeasurementComplete}
+              lastMeasurement={currentMeasurement}
+            />
+          )}
+        </Tab.Screen>
+
+        <Tab.Screen name="History">
+          {(props) => (
+            <HistoryScreen
+              {...props}
+              onCompareRooms={(roomA, roomB) => {
+                setComparisonModal({ visible: true, roomA, roomB });
+              }}
+            />
+          )}
+        </Tab.Screen>
+
+        <Tab.Screen name="Standards" component={AdvisorScreen} />
+      </Tab.Navigator>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container}>
@@ -63,50 +173,68 @@ export default function App() {
       {/* Top Account & Notification Bar */}
       <View style={styles.topBar}>
         <Text style={styles.topBrand}>AcoustiTape</Text>
-        <TouchableOpacity
-          style={styles.accountPill}
-          onPress={() => setAuthModalVisible(true)}
-          activeOpacity={0.75}
-        >
-          <Ionicons
-            name={user ? 'person-circle' : 'person-circle-outline'}
-            size={16}
-            color={COLORS.primary}
-          />
-          <Text style={styles.accountText} numberOfLines={1}>
-            {user ? user.displayName : 'Sign In'}
-          </Text>
-          <Ionicons name="notifications-outline" size={14} color={COLORS.textSecondary} />
-        </TouchableOpacity>
+        <View style={styles.topActions}>
+          {currentMeasurement && (
+            <TouchableOpacity
+              style={styles.lastResultPill}
+              onPress={() => navigateToResultById(currentMeasurement.id, currentMeasurement)}
+              activeOpacity={0.75}
+            >
+              <Ionicons name="stats-chart" size={13} color={COLORS.accent} />
+              <Text style={styles.lastResultText}>
+                {currentMeasurement.overallRT60.toFixed(2)}s
+              </Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            style={styles.accountPill}
+            onPress={() => setAuthModalVisible(true)}
+            activeOpacity={0.75}
+          >
+            <Ionicons
+              name={user ? 'person-circle' : 'person-circle-outline'}
+              size={16}
+              color={COLORS.primary}
+            />
+            <Text style={styles.accountText} numberOfLines={1}>
+              {user ? user.displayName : 'Sign In'}
+            </Text>
+            <Ionicons name="notifications-outline" size={14} color={COLORS.textSecondary} />
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {/* Screen Container */}
-      <View style={styles.screenContainer}>
-        {activeTab === 'measure' && (
-          <MeasureScreen
-            onMeasurementComplete={handleMeasurementComplete}
-            lastMeasurement={currentMeasurement}
+      {/* Real React Navigation Stack + Bottom Tabs */}
+      <NavigationContainer ref={navigationRef} theme={AcoustiTheme}>
+        <Stack.Navigator
+          screenOptions={{
+            headerStyle: { backgroundColor: COLORS.surface },
+            headerTintColor: COLORS.text,
+            headerTitleStyle: { fontWeight: '700', fontSize: 16 },
+            headerBackTitleVisible: false,
+          }}
+        >
+          <Stack.Screen
+            name="MainTabs"
+            component={MainTabs}
+            options={{ headerShown: false }}
           />
-        )}
-        {activeTab === 'results' && (
-          <ResultsScreen
-            measurement={currentMeasurement}
-            onNewMeasurement={() => setActiveTab('measure')}
-          />
-        )}
-        {activeTab === 'history' && (
-          <HistoryScreen
-            onSelectMeasurement={(item) => {
-              setCurrentMeasurement(item);
-              setActiveTab('results');
-            }}
-            onCompareRooms={(roomA, roomB) => {
-              setComparisonModal({ visible: true, roomA, roomB });
-            }}
-          />
-        )}
-        {activeTab === 'advisor' && <AdvisorScreen />}
-      </View>
+          <Stack.Screen
+            name="Results"
+            options={({ route }) => ({
+              title: route?.params?.measurement?.roomName || 'Acoustic Analysis',
+            })}
+          >
+            {(props) => (
+              <ResultsScreen
+                {...props}
+                measurement={currentMeasurement}
+                onNewMeasurement={() => props.navigation.navigate('MainTabs', { screen: 'Measure' })}
+              />
+            )}
+          </Stack.Screen>
+        </Stack.Navigator>
+      </NavigationContainer>
 
       {/* Room Comparison Modal */}
       <ComparisonModal
@@ -123,89 +251,6 @@ export default function App() {
         user={user}
         pushToken={pushToken}
       />
-
-      {/* Bottom Navigation Bar */}
-      <View style={styles.tabBar}>
-        <TouchableOpacity
-          style={styles.tabButton}
-          onPress={() => setActiveTab('measure')}
-          activeOpacity={0.7}
-        >
-          <Ionicons
-            name={activeTab === 'measure' ? 'mic' : 'mic-outline'}
-            size={22}
-            color={activeTab === 'measure' ? COLORS.primary : COLORS.textMuted}
-          />
-          <Text
-            style={[
-              styles.tabLabel,
-              activeTab === 'measure' && styles.tabLabelActive,
-            ]}
-          >
-            Measure
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.tabButton}
-          onPress={() => setActiveTab('results')}
-          activeOpacity={0.7}
-        >
-          <Ionicons
-            name={activeTab === 'results' ? 'stats-chart' : 'stats-chart-outline'}
-            size={22}
-            color={activeTab === 'results' ? COLORS.primary : COLORS.textMuted}
-          />
-          <Text
-            style={[
-              styles.tabLabel,
-              activeTab === 'results' && styles.tabLabelActive,
-            ]}
-          >
-            Results
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.tabButton}
-          onPress={() => setActiveTab('history')}
-          activeOpacity={0.7}
-        >
-          <Ionicons
-            name={activeTab === 'history' ? 'time' : 'time-outline'}
-            size={22}
-            color={activeTab === 'history' ? COLORS.primary : COLORS.textMuted}
-          />
-          <Text
-            style={[
-              styles.tabLabel,
-              activeTab === 'history' && styles.tabLabelActive,
-            ]}
-          >
-            History
-          </Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.tabButton}
-          onPress={() => setActiveTab('advisor')}
-          activeOpacity={0.7}
-        >
-          <Ionicons
-            name={activeTab === 'advisor' ? 'book' : 'book-outline'}
-            size={22}
-            color={activeTab === 'advisor' ? COLORS.primary : COLORS.textMuted}
-          />
-          <Text
-            style={[
-              styles.tabLabel,
-              activeTab === 'advisor' && styles.tabLabelActive,
-            ]}
-          >
-            Standards
-          </Text>
-        </TouchableOpacity>
-      </View>
     </SafeAreaView>
   );
 }
@@ -231,6 +276,27 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.3,
   },
+  topActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  lastResultPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.accent,
+  },
+  lastResultText: {
+    color: COLORS.accent,
+    fontSize: 11,
+    fontWeight: '700',
+  },
   accountPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -241,38 +307,23 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: COLORS.border,
-    maxWidth: 180,
+    maxWidth: 160,
   },
   accountText: {
     color: COLORS.text,
     fontSize: 11,
     fontWeight: '600',
   },
-  screenContainer: {
-    flex: 1,
-  },
   tabBar: {
-    flexDirection: 'row',
     backgroundColor: COLORS.surface,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    justifyContent: 'space-around',
-  },
-  tabButton: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
+    paddingTop: 6,
+    paddingBottom: 6,
+    height: 60,
   },
   tabLabel: {
-    color: COLORS.textMuted,
     fontSize: 11,
-    marginTop: 4,
-    fontWeight: '500',
-  },
-  tabLabelActive: {
-    color: COLORS.primary,
-    fontWeight: '700',
+    fontWeight: '600',
   },
 });

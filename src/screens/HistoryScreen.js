@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   Image,
   Alert,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, SPACING, FONT_SIZES } from '../constants/theme';
 import {
@@ -19,20 +20,26 @@ import {
 } from '../services/storage/historyStorage';
 import { exportHistoryCsv } from '../services/export/csvExporter';
 
-export const HistoryScreen = ({ onSelectMeasurement, onCompareRooms }) => {
+export const HistoryScreen = ({ navigation, onSelectMeasurement, onCompareRooms }) => {
   const [measurements, setMeasurements] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
   const [isCompareMode, setIsCompareMode] = useState(false);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     const list = await getAllMeasurements();
     setMeasurements(list);
-  };
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
 
   const handleDelete = (item) => {
     Alert.alert(
@@ -106,7 +113,9 @@ export const HistoryScreen = ({ onSelectMeasurement, onCompareRooms }) => {
         onPress={() => {
           if (isCompareMode) {
             toggleSelectForCompare(item.id);
-          } else {
+          } else if (navigation) {
+            navigation.navigate('Results', { measurementId: item.id, measurement: item });
+          } else if (onSelectMeasurement) {
             onSelectMeasurement(item);
           }
         }}

@@ -10,6 +10,8 @@ import {
   ActivityIndicator,
   Switch,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, SPACING, FONT_SIZES } from '../../constants/theme';
@@ -97,8 +99,12 @@ export const AuthModal = ({ visible, onClose, user, pushToken }) => {
 
   return (
     <Modal visible={visible} animationType="slide" transparent>
-      <SafeAreaView style={styles.overlay}>
-        <View style={styles.sheet}>
+      <KeyboardAvoidingView
+        style={styles.overlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <SafeAreaView style={styles.overlayInner}>
+          <View style={styles.sheet}>
           <View style={styles.header}>
             <View style={styles.titleRow}>
               <Ionicons name="shield-checkmark-outline" size={22} color={COLORS.primary} />
@@ -234,8 +240,9 @@ export const AuthModal = ({ visible, onClose, user, pushToken }) => {
               <Text style={styles.testNotifText}>Send Test Notification</Text>
             </TouchableOpacity>
           </View>
-        </View>
-      </SafeAreaView>
+          </View>
+        </SafeAreaView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -244,6 +251,10 @@ const styles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.85)',
+    justifyContent: 'flex-end',
+  },
+  overlayInner: {
+    width: '100%',
     justifyContent: 'flex-end',
   },
   sheet: {

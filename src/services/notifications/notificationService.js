@@ -61,12 +61,14 @@ export async function setupNotifications() {
 }
 
 /**
- * Fires an immediate local notification summarizing a completed room audit.
+ * Fires an immediate local notification summarizing a completed room audit,
+ * suppressing redundant alerts if the user is already actively viewing Results.
  *
  * @param {Object} measurement
+ * @param {{ isViewingResults?: boolean }} [options]
  */
-export async function sendAuditCompleteNotification(measurement) {
-  if (!measurement) return;
+export async function sendAuditCompleteNotification(measurement, options = {}) {
+  if (!measurement || options.isViewingResults) return;
   try {
     const clarityPart = measurement.clarity
       ? ` • STI ${measurement.clarity.sti.toFixed(2)} (${measurement.clarity.stiRating})`
@@ -76,12 +78,40 @@ export async function sendAuditCompleteNotification(measurement) {
       content: {
         title: `Audit Complete: ${measurement.roomName}`,
         body: `RT60: ${measurement.overallRT60.toFixed(2)}s • R² ${(measurement.rSquared * 100).toFixed(0)}%${clarityPart}`,
-        data: { measurementId: measurement.id, type: 'audit_complete' },
+        data: { measurementId: measurement.id, screen: 'Results', type: 'audit_complete' },
       },
       trigger: null,
     });
   } catch (error) {
     console.warn('[notificationService] Audit notification skipped:', error?.message);
+  }
+}
+
+/**
+ * Registers a listener for notification taps to support deep-link navigation.
+ *
+ * @param {Function} onTap - Receives `notification.request.content.data`.
+ * @returns {Function} Unsubscribe function.
+ */
+export function addNotificationTapListener(onTap) {
+  const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+    const data = response?.notification?.request?.content?.data;
+    if (data && onTap) {
+      onTap(data);
+    }
+  });
+  return () => sub.remove();
+}
+
+/**
+ * Checks if the app was cold-launched by tapping a notification.
+ */
+export async function getInitialNotificationData() {
+  try {
+    const response = await Notifications.getLastNotificationResponseAsync();
+    return response?.notification?.request?.content?.data || null;
+  } catch (_) {
+    return null;
   }
 }
 

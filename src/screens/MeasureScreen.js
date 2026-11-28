@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,8 @@ import {
   ScrollView,
   SafeAreaView,
   Alert,
+  AppState,
+  ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, SPACING, FONT_SIZES } from '../constants/theme';
@@ -25,16 +27,22 @@ import {
   stopStabilityGuard,
 } from '../services/sensors/stabilityGuard';
 import { getCurrentLocation } from '../services/location/locationService';
+import {
+  fetchLocalAcousticEnvironment,
+  getCachedAcousticEnvironment,
+} from '../services/weather/environmentService';
 import { analyzeAcoustics } from '../services/dsp/acousticAnalyzer';
 import { generateSampleMeasurement } from '../services/dsp/mockAcoustics';
 import { averageMeasurements } from '../services/dsp/multiClapAverager';
 
 export const MeasureScreen = ({ onMeasurementComplete, lastMeasurement }) => {
   const [recordingState, setRecordingState] = useState('idle'); // 'idle' | 'recording' | 'processing'
+  const [lifecycleStatus, setLifecycleStatus] = useState('Ready'); // 'Ready' | 'Recording...' | 'Analyzing DSP...' | 'Saving Audit...' | 'Saved ✓' | 'Failed'
   const [currentDb, setCurrentDb] = useState(-60);
   const [roomName, setRoomName] = useState('Room Acoustics');
   const [captureStats, setCaptureStats] = useState(null);
   const [locationData, setLocationData] = useState(null);
+  const [envState, setEnvState] = useState({ loading: true, data: null, error: null });
   const [photoUri, setPhotoUri] = useState(null);
   const [surfaceMaterials, setSurfaceMaterials] = useState([]);
   const [showSignalGen, setShowSignalGen] = useState(false);
@@ -55,33 +63,69 @@ export const MeasureScreen = ({ onMeasurementComplete, lastMeasurement }) => {
   const recordingTimeoutRef = useRef(null);
   const wasBumpedDuringRecordRef = useRef(false);
 
-  // Initialize Accelerometer Stability Guard and GPS Location on mount
-  useEffect(() => {
-    startStabilityGuard((data) => {
-      setSensorData(data);
-      if (data.isBumped) {
-        wasBumpedDuringRecordRef.current = true;
-      }
-    });
+  const loadEnvironment = useCallback(async (lat = 28.6139, lon = 77.2090) => {
+    setEnvState((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const data = await fetchLocalAcousticEnvironment(lat, lon);
+      setEnvState({ loading: false, data, error: null });
+    } catch (err) {
+      const cached = await getCachedAcousticEnvironment();
+      setEnvState({
+        loading: false,
+        data: cached,
+        error: err.message || 'Offline: could not reach environment API.',
+      });
+    }
+  }, []);
 
-    // Acquire GPS location tag
+  // Initialize Accelerometer Stability Guard, GPS Location, Remote Env & AppState listener
+  useEffect(() => {
+    const startGuard = () =>
+      startStabilityGuard((data) => {
+        setSensorData(data);
+        if (data.isBumped) {
+          wasBumpedDuringRecordRef.current = true;
+        }
+      });
+
+    startGuard();
+
+    // Acquire GPS location tag and fetch local temperature -> Speed of Sound
     getCurrentLocation().then((loc) => {
       setLocationData(loc);
       if (loc && loc.venueName && loc.venueName !== 'Manual Entry (No GPS)') {
         setRoomName(loc.venueName);
       }
+      loadEnvironment(loc?.latitude || 28.6139, loc?.longitude || 77.2090);
+    });
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'background' || nextState === 'inactive') {
+        stopStabilityGuard();
+        if (recordingTimeoutRef.current) {
+          clearTimeout(recordingTimeoutRef.current);
+          recordingTimeoutRef.current = null;
+          cancelImpulseRecording();
+          setRecordingState('idle');
+          setLifecycleStatus('Paused on Background');
+        }
+      } else if (nextState === 'active') {
+        startGuard();
+      }
     });
 
     return () => {
       stopStabilityGuard();
+      appStateSub.remove();
     };
-  }, []);
+  }, [loadEnvironment]);
 
   // Starts real hardware microphone recording
   const handleStartLiveRecording = async () => {
     try {
       wasBumpedDuringRecordRef.current = false;
       setRecordingState('recording');
+      setLifecycleStatus('Recording (3.5s)...');
       setCurrentDb(-60);
       setCaptureStats(null);
 
@@ -132,11 +176,13 @@ export const MeasureScreen = ({ onMeasurementComplete, lastMeasurement }) => {
 
     try {
       setRecordingState('processing');
+      setLifecycleStatus('Analyzing DSP...');
       const audioData = await stopImpulseRecording();
 
       // Check if phone was bumped/dropped during recording
       if (wasBumpedDuringRecordRef.current) {
         setRecordingState('idle');
+        setLifecycleStatus('Failed (Motion Artifact)');
         Alert.alert(
           'Motion Artifact Detected',
           'Phone acceleration spiked (> 1.75g) during capture. Please hold the phone steady and retry.',
@@ -175,13 +221,16 @@ export const MeasureScreen = ({ onMeasurementComplete, lastMeasurement }) => {
         isValid: true,
       });
 
+      setLifecycleStatus('Saving Audit...');
       setTimeout(() => {
         setRecordingState('idle');
+        setLifecycleStatus('Saved ✓');
         finalizeMeasurement(measurement);
       }, 600);
     } catch (error) {
       console.error('[MeasureScreen] Analysis error:', error);
       setRecordingState('idle');
+      setLifecycleStatus('Failed — Tap to Retry');
       Alert.alert(
         'Impulse Analysis Warning',
         error.message || 'Failed to analyze impulse response. Please clap firmly in a quiet room.',
@@ -287,6 +336,59 @@ export const MeasureScreen = ({ onMeasurementComplete, lastMeasurement }) => {
           />
           <Text style={styles.locationText} numberOfLines={1}>
             {locationData?.venueName || 'Acquiring GPS venue...'}
+          </Text>
+        </View>
+
+        {/* Remote Open-Meteo Speed-of-Sound Calibration Card (Loading / Error / Retry) */}
+        <View style={styles.envCard}>
+          {envState.loading ? (
+            <View style={styles.envRow}>
+              <ActivityIndicator size="small" color={COLORS.primary} />
+              <Text style={styles.envText}>Fetching live temperature &amp; Speed of Sound...</Text>
+            </View>
+          ) : envState.error && !envState.data ? (
+            <View style={styles.envRow}>
+              <Ionicons name="cloud-offline-outline" size={16} color={COLORS.danger} />
+              <Text style={[styles.envText, { color: COLORS.danger, flex: 1 }]}>
+                {envState.error}
+              </Text>
+              <TouchableOpacity
+                style={styles.retryBtn}
+                onPress={() => loadEnvironment(locationData?.latitude, locationData?.longitude)}
+              >
+                <Text style={styles.retryBtnText}>Retry</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.envRow}>
+              <Ionicons name="thermometer-outline" size={15} color={COLORS.accent} />
+              <Text style={styles.envText}>
+                {envState.data.temperatureC}°C • {envState.data.humidityPct}% RH • c = {envState.data.speedOfSound} m/s
+                {envState.error ? ' (Cached)' : ''}
+              </Text>
+              {envState.error && (
+                <TouchableOpacity
+                  style={styles.retryBtn}
+                  onPress={() => loadEnvironment(locationData?.latitude, locationData?.longitude)}
+                >
+                  <Text style={styles.retryBtnText}>Retry</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+        </View>
+
+        {/* Visible Action Lifecycle Status */}
+        <View style={styles.lifecycleRow}>
+          <Text style={styles.lifecycleLabel}>Pipeline State:</Text>
+          <Text
+            style={[
+              styles.lifecycleValue,
+              lifecycleStatus.includes('Failed') && { color: COLORS.danger },
+              lifecycleStatus.includes('Saved') && { color: COLORS.accent },
+            ]}
+          >
+            {lifecycleStatus}
           </Text>
         </View>
 
@@ -601,6 +703,55 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     fontSize: 12,
     fontWeight: '600',
+  },
+  envCard: {
+    backgroundColor: COLORS.card,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginVertical: 4,
+  },
+  envRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  envText: {
+    color: COLORS.textSecondary,
+    fontSize: 11,
+    fontWeight: '600',
+    flex: 1,
+  },
+  retryBtn: {
+    backgroundColor: 'rgba(6, 182, 212, 0.15)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+  },
+  retryBtnText: {
+    color: COLORS.primary,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  lifecycleRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+    marginVertical: 2,
+  },
+  lifecycleLabel: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+  },
+  lifecycleValue: {
+    color: COLORS.primary,
+    fontSize: 11,
+    fontWeight: '700',
   },
   outerRing: {
     width: 170,
